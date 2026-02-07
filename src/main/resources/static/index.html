@@ -1,0 +1,232 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>WorkDesk - Task Manager</title>
+    <style>
+        body { font-family: Arial; margin: 20px; }
+        .container { max-width: 1100px; margin: auto; }
+
+        .board {
+            display: grid;
+            grid-template-columns: 1fr 1fr 1fr;
+            gap: 10px;
+            margin-top: 10px;
+        }
+
+        .column {
+            border: 1px solid #ccc;
+            background: #f9f9f9;
+            padding: 10px;
+            min-height: 400px;
+        }
+
+        .task {
+            border: 1px solid #aaa;
+            padding: 8px;
+            margin: 8px 0;
+        }
+
+        .done { background: #e8ffe8; }
+        .todo { background: #fffbe8; }
+        .in_progress { background: #e8f0ff; }
+
+        input, select, button {
+            margin: 5px;
+            padding: 6px;
+        }
+
+        /* Modal */
+        .modal {
+            display: none;
+            position: fixed;
+            top: 0; left: 0;
+            width: 100%; height: 100%;
+            background: rgba(0,0,0,0.4);
+        }
+
+        .modal-content {
+            background: white;
+            width: 400px;
+            margin: 10% auto;
+            padding: 20px;
+            border: 1px solid #666;
+        }
+    </style>
+</head>
+<body>
+
+<div class="container">
+
+    <h2>WorkDesk - Task Manager</h2>
+
+    <input id="search" placeholder="Search by title" onkeyup="render()" />
+    <button onclick="openCreateModal()">Add Task</button>
+
+    <div class="board">
+        <div class="column">
+            <h3>TODO</h3>
+            <div id="todo"></div>
+        </div>
+
+        <div class="column">
+            <h3>IN_PROGRESS</h3>
+            <div id="progress"></div>
+        </div>
+
+        <div class="column">
+            <h3>DONE</h3>
+            <div id="done"></div>
+        </div>
+    </div>
+
+</div>
+
+<!-- Modal Form -->
+<div id="modal" class="modal">
+    <div class="modal-content">
+        <h3 id="modalTitle">Task</h3>
+
+        <input id="mTitle" placeholder="Title" /><br/>
+        <input id="mDesc" placeholder="Description" /><br/>
+
+        <select id="mStatus">
+            <option>TODO</option>
+            <option>IN_PROGRESS</option>
+            <option>DONE</option>
+        </select><br/>
+
+        <button onclick="saveTask()">Save</button>
+        <button onclick="closeModal()">Cancel</button>
+    </div>
+</div>
+
+<script>
+    const API = "/tasks";
+
+    let allTasks = [];
+    let currentEditId = null;
+
+    function openCreateModal() {
+        currentEditId = null;
+        document.getElementById("modalTitle").innerText = "Create Task";
+
+        mTitle.value = "";
+        mDesc.value = "";
+        mStatus.value = "TODO";
+
+        modal.style.display = "block";
+    }
+
+    function openEditModal(t) {
+        currentEditId = t.id;
+        document.getElementById("modalTitle").innerText = "Edit Task";
+
+        mTitle.value = t.title;
+        mDesc.value = t.description;
+        mStatus.value = t.status;
+
+        modal.style.display = "block";
+    }
+
+    function closeModal() {
+        modal.style.display = "none";
+    }
+
+    function saveTask() {
+        const body = {
+            title: mTitle.value,
+            description: mDesc.value,
+            status: mStatus.value
+        };
+
+        if (!body.title) {
+            alert("Title required");
+            return;
+        }
+
+        if (currentEditId) {
+            fetch(API + '/' + currentEditId, {
+                method: "PUT",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify(body)
+            }).then(() => { closeModal(); load(); });
+        } else {
+            fetch(API, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify(body)
+            }).then(() => { closeModal(); load(); });
+        }
+    }
+
+    function load() {
+        fetch(API)
+            .then(r => r.json())
+            .then(d => {
+                allTasks = d;
+                render();
+            });
+    }
+
+    function render() {
+        const q = document.getElementById("search").value.toLowerCase();
+
+        let data = allTasks.filter(t =>
+            t.title.toLowerCase().includes(q)
+        );
+
+        const todo = data.filter(t => t.status === 'TODO');
+        const prog = data.filter(t => t.status === 'IN_PROGRESS');
+        const done = data.filter(t => t.status === 'DONE');
+
+        draw('todo', todo);
+        draw('progress', prog);
+        draw('done', done);
+    }
+
+    function draw(id, items) {
+        document.getElementById(id).innerHTML =
+            items.map(t => card(t)).join('');
+    }
+
+    function card(t) {
+        return `<div class="task ${t.status.toLowerCase()}">
+            <b>${t.title}</b><br/>
+            ${t.description || ''}<br/>
+
+            <select onchange="changeStatus(${t.id}, this.value)">
+                <option ${t.status==='TODO'?'selected':''}>TODO</option>
+                <option ${t.status==='IN_PROGRESS'?'selected':''}>IN_PROGRESS</option>
+                <option ${t.status==='DONE'?'selected':''}>DONE</option>
+            </select>
+
+            <button onclick='openEditModal(${JSON.stringify(t)})'>Edit</button>
+            <button onclick="remove(${t.id})">Delete</button>
+        </div>`;
+    }
+
+    function changeStatus(id, st) {
+        const t = allTasks.find(x => x.id === id);
+        update(id, { ...t, status: st });
+    }
+
+    function update(id, body) {
+        fetch(API + '/' + id, {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(body)
+        }).then(load);
+    }
+
+    function remove(id) {
+        if (!confirm("Are you sure you want to delete this task?")) return;
+
+        fetch(API + '/' + id, { method: "DELETE" })
+            .then(load);
+    }
+
+    load();
+</script>
+
+</body>
+</html>
