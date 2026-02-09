@@ -50,9 +50,4 @@ public class TaskController {
         return ResponseEntity.ok("Task deleted successfully");
     }
 
-    // RESTORE  → MATCHES FRONTEND
-    @PutMapping("/{id}/restore")
-    public TaskDTO restore(@PathVariable Long id) {
-        return taskService.restoreTask(id);
-    }
 }

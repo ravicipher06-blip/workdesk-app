@@ -1,10 +1,11 @@
 package com.example.workdesk.service;
 
 import com.example.workdesk.dto.TaskDTO;
-import com.example.workdesk.entity.Task;
 import com.example.workdesk.enums.TaskStatus;
 import com.example.workdesk.exception.TaskNotFoundException;
-import com.example.workdesk.repository.TaskRepository;
+import com.example.workdesk.repository.TaskJooqRepository;
+
+import org.jooq.Record;
 import org.springframework.stereotype.Service;
 
 import java.util.List;
@@ -13,95 +14,97 @@ import java.util.stream.Collectors;
 @Service
 public class TaskService {
 
-    private final TaskRepository taskRepository;
+    private final TaskJooqRepository repo;
 
-    public TaskService(TaskRepository taskRepository) {
-        this.taskRepository = taskRepository;
+    public TaskService(TaskJooqRepository repo) {
+        this.repo = repo;
     }
 
-    // CREATE
+    // ================= CREATE =================
     public TaskDTO createTask(TaskDTO dto) {
 
-        Task task = Task.builder()
-                .title(dto.getTitle())
-                .description(dto.getDescription())
-                .status(dto.getStatus())
-                .deleted(false)
-                .build();
+        Long id = repo.insert(
+                dto.getTitle().trim(),
+                dto.getDescription(),
+                dto.getStatus().name()
+        );
 
-        Task saved = taskRepository.save(task);
-
-        return mapToDTO(saved);
+        return new TaskDTO(
+                id,
+                dto.getTitle(),
+                dto.getDescription(),
+                dto.getStatus(),
+                false
+        );
     }
 
-    // READ ALL
+    // ================= READ ALL =================
     public List<TaskDTO> getAllTasks() {
 
-        return taskRepository.findByDeletedFalse()
+        return repo.findAllActive()
                 .stream()
-                .map(this::mapToDTO)
+                .map(this::mapRecordToDTO)
                 .collect(Collectors.toList());
     }
 
-    // READ BY ID
+    // ================= READ BY ID =================
     public TaskDTO getTaskById(Long id) {
 
-        Task task = taskRepository.findByIdAndDeletedFalse(id)
-                .orElseThrow(() -> new TaskNotFoundException("Task not found with id: " + id));
+        Record r = repo.findById(id);
 
-        return mapToDTO(task);
+        if (r == null) {
+            throw new TaskNotFoundException("Task not found with id: " + id);
+        }
+
+        return mapRecordToDTO(r);
     }
 
-    // UPDATE
+    // ================= UPDATE =================
     public TaskDTO updateTask(Long id, TaskDTO dto) {
 
-        Task task = taskRepository.findById(id)
-                .orElseThrow(() ->
-                        new TaskNotFoundException("Task not found with id: " + id));
+        // check exists
+        Record existing = repo.findById(id);
+        if (existing == null) {
+            throw new TaskNotFoundException("Task not found with id: " + id);
+        }
 
-        task.setTitle(dto.getTitle());
-        task.setDescription(dto.getDescription());
-        task.setStatus(dto.getStatus());
+        repo.update(
+                id,
+                dto.getTitle().trim(),
+                dto.getDescription(),
+                dto.getStatus().name()
+        );
 
-        Task updated = taskRepository.save(task);
-
-        return mapToDTO(updated);
+        return new TaskDTO(
+                id,
+                dto.getTitle(),
+                dto.getDescription(),
+                dto.getStatus(),
+                false
+        );
     }
 
-    // SOFT DELETE
+    // ================= SOFT DELETE =================
     public void deleteTask(Long id) {
 
-        Task task = taskRepository.findById(id)
-                .orElseThrow(() ->
-                        new TaskNotFoundException("Task not found with id: " + id));
+        Record existing = repo.findById(id);
 
-        task.setDeleted(true);
+        if (existing == null) {
+            throw new TaskNotFoundException("Task not found with id: " + id);
+        }
 
-        taskRepository.save(task);
+        repo.delete(id);
     }
 
-    // RESTORE TASK
-    public TaskDTO restoreTask(Long id) {
+    // ================= HELPER MAPPING =================
+    private TaskDTO mapRecordToDTO(Record r) {
 
-        Task task = taskRepository.findById(id)
-                .orElseThrow(() ->
-                        new TaskNotFoundException("Task not found with id: " + id));
-
-        task.setDeleted(false);
-
-        Task restored = taskRepository.save(task);
-
-        return mapToDTO(restored);
-    }
-
-    // Helper method – Entity → DTO
-    private TaskDTO mapToDTO(Task task) {
         return new TaskDTO(
-                task.getId(),
-                task.getTitle(),
-                task.getDescription(),
-                task.getStatus(),
-                task.getDeleted()
+                r.get("id", Long.class),
+                r.get("title", String.class),
+                r.get("description", String.class),
+                TaskStatus.valueOf(r.get("status", String.class)),
+                r.get("deleted", Boolean.class)
         );
     }
 }
